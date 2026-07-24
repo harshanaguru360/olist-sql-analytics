@@ -5,14 +5,17 @@
    measure the average duration of each leg, then compare total fulfilment time
    against the estimate the customer was shown. Splitting the legs shows whether
    delay lives in payment approval, seller handoff, or the carrier.
+
+   Leg durations use EXTRACT(EPOCH FROM interval)/3600 for hours, the portable
+   stand-in for SQL Server's DATEDIFF(HOUR, ..).
    =========================================================================== */
 
 WITH legs AS (
     SELECT
         order_id,
-        DATEDIFF(HOUR, purchase_ts, approved_ts)              AS approval_hours,
-        DATEDIFF(HOUR, approved_ts, delivered_carrier_ts)     AS handoff_hours,
-        DATEDIFF(HOUR, delivered_carrier_ts, delivered_cust_ts) AS carrier_hours,
+        EXTRACT(EPOCH FROM (approved_ts          - purchase_ts))          / 3600.0 AS approval_hours,
+        EXTRACT(EPOCH FROM (delivered_carrier_ts - approved_ts))          / 3600.0 AS handoff_hours,
+        EXTRACT(EPOCH FROM (delivered_cust_ts    - delivered_carrier_ts)) / 3600.0 AS carrier_hours,
         delivery_days,
         estimated_days,
         delay_days,

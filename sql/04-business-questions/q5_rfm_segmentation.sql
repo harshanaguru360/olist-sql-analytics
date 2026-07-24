@@ -16,7 +16,7 @@ WITH anchor AS (
 customer_rfm AS (
     SELECT
         c.customer_unique_id,
-        DATEDIFF(DAY, MAX(fo.purchase_ts), (SELECT as_of FROM anchor)) AS recency_days,
+        ((SELECT as_of FROM anchor)::date - MAX(fo.purchase_ts)::date) AS recency_days,
         COUNT(DISTINCT fo.order_id)                                    AS frequency,
         SUM(fo.order_value)                                            AS monetary
     FROM star.fact_orders fo

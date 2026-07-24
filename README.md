@@ -1,13 +1,13 @@
 # Olist E-commerce SQL Analytics
 
 I took the Brazilian Olist e-commerce dataset, around 100k real orders spread
-across nine related tables, modeled it into a star schema on SQL Server, and
+across nine related tables, modeled it into a star schema in PostgreSQL, and
 answered eight business questions in SQL: RFM segmentation, cohort retention,
 delivery economics, seller concentration, and the link between late delivery and
 review scores.
 
 The whole thing runs from raw CSV to final result. I built it and validated it on
-SQL Server 2025.
+PostgreSQL (14 or later).
 
 ## Why I chose this dataset
 
@@ -25,16 +25,21 @@ able to defend.
   dimensions. I wrote up the model and the reasoning in
   [docs/schema.md](docs/schema.md).
 - **A defensive load.** Raw data lands as text in a staging schema first, then I
-  type it with `TRY_CAST` and `NULLIF` on the way into the model, so one bad
+  type it on the way into the model with small `staging.to_int` / `to_num` /
+  `to_ts` helper functions that return `NULL` on bad input, so one malformed
   value never aborts a load.
 - **Eight analytical queries** in `sql/04-business-questions/`, each answering a
   stated question with window functions (`NTILE` for RFM quintiles and revenue
-  deciles, `ROW_NUMBER`, running totals), CTEs, and a recursive calendar
+  deciles, `ROW_NUMBER`, running totals), CTEs, and a `generate_series` calendar
   dimension.
+- **A programmability layer** in `sql/05-programmability/`: reusable views, a
+  scalar function, a parameterized set-returning function, two "procedure"
+  functions with input validation and error handling, and an audit trigger on
+  the product dimension.
 
 I kept the analytical SQL in standard form (CTEs, standard window functions,
-`OFFSET ... FETCH` rather than `TOP`) so it transfers to other engines. The only
-engine-specific piece is the load, where I use SQL Server's `BULK INSERT`.
+`OFFSET ... FETCH` rather than `LIMIT`) so it reads cleanly and ports easily. The
+one client-specific step is the load, where I use psql's `\copy`.
 
 ## The eight questions, and what I found
 
@@ -66,9 +71,10 @@ short:
 │   └── raw/                       # the Olist CSVs (included in the repo)
 ├── sql/
 │   ├── 01-ddl/                    # database, staging tables, star schema
-│   ├── 02-staging-loads/          # BULK INSERT of the CSVs
+│   ├── 02-staging-loads/          # \copy of the CSVs
 │   ├── 03-dim-fact/               # staging into dimensions and facts
-│   └── 04-business-questions/     # one file per question
+│   ├── 04-business-questions/     # one file per question
+│   └── 05-programmability/        # views, functions, procedures, trigger
 ├── docs/
 │   ├── schema.md                  # the data model and why
 │   └── findings.md                # the results, with numbers
@@ -77,18 +83,32 @@ short:
 
 ## Running it yourself
 
-1. In `sql/02-staging-loads/01_bulk_insert_staging.sql`, set the `@data` path to
-   this repo's `data/raw` folder.
-2. Run the scripts in order in SSMS or with `sqlcmd`:
+You need PostgreSQL (14 or later) with the `psql` client. Run from the
+repository root so the relative `data/raw/` paths in the load script resolve.
+
+1. Create the database, schemas, and cast helpers (connect to any existing
+   database, e.g. `postgres`; the script creates `olistanalytics` and reconnects
+   into it):
    ```
-   sqlcmd -S "localhost\SQLEXPRESS" -E -C            -i sql/01-ddl/01_create_database.sql
-   sqlcmd -S "localhost\SQLEXPRESS" -E -C -d OlistAnalytics -i sql/01-ddl/02_create_staging_tables.sql
-   sqlcmd -S "localhost\SQLEXPRESS" -E -C -d OlistAnalytics -i sql/01-ddl/03_create_star_schema.sql
-   sqlcmd -S "localhost\SQLEXPRESS" -E -C -d OlistAnalytics -i sql/02-staging-loads/01_bulk_insert_staging.sql
-   sqlcmd -S "localhost\SQLEXPRESS" -E -C -d OlistAnalytics -i sql/03-dim-fact/01_load_dimensions.sql
-   sqlcmd -S "localhost\SQLEXPRESS" -E -C -d OlistAnalytics -i sql/03-dim-fact/02_load_facts.sql
+   psql -U postgres -f sql/01-ddl/01_create_database.sql
    ```
-3. Run any file in `sql/04-business-questions/`.
+2. Run the rest in order, against the new database:
+   ```
+   psql -d olistanalytics -f sql/01-ddl/02_create_staging_tables.sql
+   psql -d olistanalytics -f sql/01-ddl/03_create_star_schema.sql
+   psql -d olistanalytics -f sql/02-staging-loads/01_copy_staging.sql
+   psql -d olistanalytics -f sql/03-dim-fact/01_load_dimensions.sql
+   psql -d olistanalytics -f sql/03-dim-fact/02_load_facts.sql
+   psql -d olistanalytics -f sql/05-programmability/01_views_functions_procs.sql
+   ```
+3. Run any file in `sql/04-business-questions/`, for example:
+   ```
+   psql -d olistanalytics -f sql/04-business-questions/q5_rfm_segmentation.sql
+   ```
+
+`\copy` reads the CSVs on the client side as the user running `psql`, so the load
+needs no superuser rights and none of the server-side file-permission setup that
+`COPY` (or SQL Server's `BULK INSERT`) would.
 
 ## Data source
 

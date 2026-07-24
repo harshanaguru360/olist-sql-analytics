@@ -22,10 +22,10 @@ WITH scored AS (
 by_cat AS (
     SELECT
         category_en,
-        AVG(CASE WHEN is_late = 0 THEN CAST(review_score AS DECIMAL(4,2)) END) AS avg_score_on_time,
-        AVG(CASE WHEN is_late = 1 THEN CAST(review_score AS DECIMAL(4,2)) END) AS avg_score_late,
-        SUM(CASE WHEN is_late = 0 THEN 1 ELSE 0 END) AS n_on_time,
-        SUM(CASE WHEN is_late = 1 THEN 1 ELSE 0 END) AS n_late
+        AVG(CASE WHEN is_late = false THEN CAST(review_score AS DECIMAL(4,2)) END) AS avg_score_on_time,
+        AVG(CASE WHEN is_late = true  THEN CAST(review_score AS DECIMAL(4,2)) END) AS avg_score_late,
+        SUM(CASE WHEN is_late = false THEN 1 ELSE 0 END) AS n_on_time,
+        SUM(CASE WHEN is_late = true  THEN 1 ELSE 0 END) AS n_late
     FROM scored
     GROUP BY category_en
 )

@@ -20,8 +20,11 @@ WITH first_order AS (
 orders_with_cohort AS (
     SELECT
         f.customer_unique_id,
-        DATEFROMPARTS(YEAR(f.first_ts), MONTH(f.first_ts), 1) AS cohort_month,
-        DATEDIFF(MONTH, f.first_ts, fo.purchase_ts)            AS months_since_first
+        date_trunc('month', f.first_ts)::date AS cohort_month,
+        -- month-boundary difference, matching SQL Server's DATEDIFF(MONTH, ..)
+        ( (EXTRACT(YEAR  FROM fo.purchase_ts) - EXTRACT(YEAR  FROM f.first_ts)) * 12
+        + (EXTRACT(MONTH FROM fo.purchase_ts) - EXTRACT(MONTH FROM f.first_ts)) )::int
+            AS months_since_first
     FROM first_order f
     JOIN star.dim_customer c ON c.customer_unique_id = f.customer_unique_id
     JOIN star.fact_orders fo ON fo.customer_key = c.customer_key
